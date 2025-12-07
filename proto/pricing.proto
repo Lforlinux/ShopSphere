@@ -1,0 +1,33 @@
+syntax = "proto3";
+
+package pricing;
+
+option go_package = "github.com/shopsphere/proto/pricing";
+
+service PricingService {
+  rpc CalculatePrice(CalculatePriceRequest) returns (PriceResponse);
+  rpc ApplyDiscount(ApplyDiscountRequest) returns (PriceResponse);
+}
+
+message CalculatePriceRequest {
+  string product_id = 1;
+  int32 quantity = 2;
+  string user_id = 3;
+  string currency = 4;
+}
+
+message ApplyDiscountRequest {
+  string code = 1;
+  double amount = 2;
+  string user_id = 3;
+}
+
+message PriceResponse {
+  double base_price = 1;
+  double tax = 2;
+  double discount = 3;
+  double final_price = 4;
+  string currency = 5;
+  string discount_code = 6;
+}
+

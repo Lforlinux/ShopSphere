@@ -1,0 +1,254 @@
+version: '3.8'
+
+services:
+  # Infrastructure
+  postgres:
+    image: postgres:15-alpine
+    container_name: shopsphere-postgres
+    environment:
+      POSTGRES_USER: user
+      POSTGRES_PASSWORD: password
+      POSTGRES_DB: shopsphere
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./infra/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U user"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    container_name: shopsphere-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+      - ./infra/redis/redis.conf:/usr/local/etc/redis/redis.conf
+    command: redis-server /usr/local/etc/redis/redis.conf
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redpanda:
+    image: redpandadata/redpanda:latest
+    container_name: shopsphere-redpanda
+    command:
+      - redpanda
+      - start
+      - --kafka-addr
+      - internal://0.0.0.0:9092,external://0.0.0.0:19092
+      - --advertise-kafka-addr
+      - internal://redpanda:9092,external://localhost:19092
+      - --pandaproxy-addr
+      - internal://0.0.0.0:8082,external://0.0.0.0:18082
+      - --advertise-pandaproxy-addr
+      - internal://redpanda:8082,external://localhost:18082
+      - --schema-registry-addr
+      - internal://0.0.0.0:8081,external://0.0.0.0:18081
+      - --rpc-addr
+      - redpanda:33145
+      - --advertise-rpc-addr
+      - redpanda:33145
+      - --smp
+      - '1'
+      - --memory
+      - 1G
+      - --mode
+      - dev-container
+      - --default-log-level=info
+    ports:
+      - "18081:18081"
+      - "18082:18082"
+      - "19092:19092"
+      - "19644:9644"
+    volumes:
+      - redpanda_data:/var/lib/redpanda/data
+
+  # Microservices
+  api-gateway:
+    build: ./api-gateway
+    container_name: shopsphere-api-gateway
+    ports:
+      - "8000:8000"
+    environment:
+      PORT: 8000
+      AUTH_SERVICE_URL: http://auth-service:8080
+      REDIS_URL: redis:6379
+      JWT_SECRET: your-secret-key-change-in-production
+    depends_on:
+      - redis
+      - auth-service
+    healthcheck:
+      test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  auth-service:
+    build: ./auth-service
+    container_name: shopsphere-auth-service
+    ports:
+      - "8081:8080"
+    environment:
+      PORT: 8080
+      DATABASE_URL: postgres://user:password@postgres:5432/shopsphere?sslmode=disable
+      REDIS_URL: redis:6379
+      JWT_SECRET: your-secret-key-change-in-production
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  product-service:
+    build: ./product-service
+    container_name: shopsphere-product-service
+    ports:
+      - "8082:8080"
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/shopsphere
+      SPRING_DATASOURCE_USERNAME: user
+      SPRING_DATASOURCE_PASSWORD: password
+      SERVER_PORT: 8080
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  inventory-service:
+    build: ./inventory-service
+    container_name: shopsphere-inventory-service
+    ports:
+      - "8083:8080"
+    environment:
+      PORT: 8080
+      DATABASE_URL: postgres://user:password@postgres:5432/shopsphere?sslmode=disable
+      KAFKA_BROKERS: redpanda:9092
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redpanda:
+        condition: service_started
+
+  pricing-service:
+    build: ./pricing-service
+    container_name: shopsphere-pricing-service
+    ports:
+      - "8084:8080"
+    environment:
+      PORT: 8080
+      DATABASE_URL: postgresql://user:password@postgres:5432/shopsphere
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  cart-service:
+    build: ./cart-service
+    container_name: shopsphere-cart-service
+    ports:
+      - "8085:8080"
+    environment:
+      PORT: 8080
+      REDIS_URL: redis://redis:6379
+    depends_on:
+      redis:
+        condition: service_healthy
+
+  order-service:
+    build: ./order-service
+    container_name: shopsphere-order-service
+    ports:
+      - "8086:8080"
+    environment:
+      PORT: 8080
+      DATABASE_URL: postgres://user:password@postgres:5432/shopsphere?sslmode=disable
+      KAFKA_BROKERS: redpanda:9092
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redpanda:
+        condition: service_started
+
+  payment-service:
+    build: ./payment-service
+    container_name: shopsphere-payment-service
+    ports:
+      - "8087:8080"
+    environment:
+      PORT: 8080
+      KAFKA_BROKERS: redpanda:9092
+    depends_on:
+      redpanda:
+        condition: service_started
+
+  shipping-service:
+    build: ./shipping-service
+    container_name: shopsphere-shipping-service
+    ports:
+      - "8088:8080"
+    environment:
+      PORT: 8080
+      DATABASE_URL: postgresql://user:password@postgres:5432/shopsphere
+      KAFKA_BROKERS: redpanda:9092
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redpanda:
+        condition: service_started
+
+  notification-service:
+    build: ./notification-service
+    container_name: shopsphere-notification-service
+    ports:
+      - "8089:8080"
+    environment:
+      PORT: 8080
+      KAFKA_BROKERS: redpanda:9092
+    depends_on:
+      redpanda:
+        condition: service_started
+
+  recommendation-service:
+    build: ./recommendation-service
+    container_name: shopsphere-recommendation-service
+    ports:
+      - "8090:8080"
+    environment:
+      PORT: 8080
+      DATABASE_URL: postgresql://user:password@postgres:5432/shopsphere
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  frontend:
+    build: ./frontend
+    container_name: shopsphere-frontend
+    ports:
+      - "3000:3000"
+    environment:
+      NEXT_PUBLIC_API_GATEWAY_URL: http://localhost:8000
+    depends_on:
+      - api-gateway
+
+volumes:
+  postgres_data:
+  redis_data:
+  redpanda_data:
+
+networks:
+  default:
+    name: shopsphere-network
+

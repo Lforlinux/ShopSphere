@@ -1,0 +1,58 @@
+syntax = "proto3";
+
+package events;
+
+option go_package = "github.com/shopsphere/proto/events";
+
+message OrderCreated {
+  string order_id = 1;
+  string user_id = 2;
+  repeated OrderItem items = 3;
+  double total_amount = 4;
+  int64 timestamp = 5;
+}
+
+message OrderItem {
+  string product_id = 1;
+  int32 quantity = 2;
+  double price = 3;
+}
+
+message InventoryReserved {
+  string order_id = 1;
+  repeated InventoryItem items = 2;
+  int64 timestamp = 3;
+}
+
+message InventoryItem {
+  string product_id = 1;
+  int32 quantity = 2;
+}
+
+message PaymentProcessed {
+  string order_id = 1;
+  string payment_id = 2;
+  double amount = 3;
+  string status = 4;
+  int64 timestamp = 5;
+}
+
+message ShippingBooked {
+  string order_id = 1;
+  string shipping_id = 2;
+  string carrier = 3;
+  string tracking_number = 4;
+  int64 timestamp = 5;
+}
+
+message OrderCompleted {
+  string order_id = 1;
+  int64 timestamp = 2;
+}
+
+message OrderFailed {
+  string order_id = 1;
+  string reason = 2;
+  int64 timestamp = 3;
+}
+
